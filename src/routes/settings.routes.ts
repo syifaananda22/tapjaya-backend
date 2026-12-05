@@ -1,6 +1,12 @@
-import { Router } from "express";
-import { verifyToken } from "../middleware/verifyToken";
 
+import { Router } from "express";
+
+// Middleware
+import { verifyToken } from "../middleware/verifyToken";
+import { authorizeRoles } from "../middleware/rbac.middleware";
+import { validateRequest } from "../middleware/validateRequest";
+
+// Controllers
 import {
   getProfile,
   updateProfile,
@@ -9,16 +15,59 @@ import {
   updateStore,
 } from "../controllers/settings.controller";
 
+// Validators
+import {
+  updateProfileSchema,
+  changePasswordSchema,
+  updateStoreSchema,
+} from "../validators/settings.validator";
+
 const router = Router();
 
-router.use(verifyToken);
+// Authentication dan Authorization
+router.use(
+  verifyToken,
+  authorizeRoles("admin")
+);
 
-router.get("/profile", getProfile);
-router.put("/profile", updateProfile);
+// =====================================
+// PROFIL ADMIN
+// =====================================
 
-router.put("/password", changePassword);
+router.get(
+  "/profile",
+  getProfile
+);
 
-router.get("/store", getStore);
-router.put("/store", updateStore);
+router.put(
+  "/profile",
+  validateRequest(updateProfileSchema),
+  updateProfile
+);
+
+// =====================================
+// PASSWORD ADMIN
+// =====================================
+
+router.put(
+  "/password",
+  validateRequest(changePasswordSchema),
+  changePassword
+);
+
+// =====================================
+// INFORMASI TOKO
+// =====================================
+
+router.get(
+  "/store",
+  getStore
+);
+
+router.put(
+  "/store",
+  validateRequest(updateStoreSchema),
+  updateStore
+);
 
 export default router;

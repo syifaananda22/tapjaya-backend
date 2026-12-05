@@ -1,69 +1,32 @@
 
 import type { Request, Response } from "express";
 
+// =====================================
+// MODELS
+// =====================================
+
 import {
   getOrders,
   getOrderByIdentifier,
-  updateOrderStatus,
-  type OrderStatus,
+  updateOrderStatusById,
 } from "../models/order.model";
 
 // =====================================
-// VALID ORDER STATUSES
+// UTILITIES
 // =====================================
 
-const validStatuses: OrderStatus[] = [
-  "Menunggu",
-  "Diproses",
-  "Siap",
-  "Selesai",
-];
+import { AppError } from "../utils/AppError";
+import { successResponse } from "../utils/apiResponse";
 
 // =====================================
-// HELPER: ORDER IDENTIFIER
+// VALIDATOR TYPES
 // =====================================
 
-function getOrderIdentifier(
-  req: Request,
-  res: Response
-): string | null {
-  const value = req.params.identifier;
-
-  const identifier = Array.isArray(value)
-    ? value[0]
-    : value;
-
-  if (
-    typeof identifier !== "string" ||
-    !identifier.trim()
-  ) {
-    res.status(400).json({
-      success: false,
-      message: "Nomor pesanan tidak valid.",
-    });
-
-    return null;
-  }
-
-  return identifier.trim();
-}
-
-// =====================================
-// HELPER: DATE VALIDATION
-// =====================================
-
-function isValidDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-
-  const date = new Date(`${value}T00:00:00Z`);
-
-  return (
-    !Number.isNaN(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
-  );
-}
+import type {
+  OrderIdentifier,
+  OrderQuery,
+  UpdateOrderStatusBody,
+} from "../validators/order.validator";
 
 // =====================================
 // GET ALL ORDERS
@@ -71,116 +34,19 @@ function isValidDate(value: string): boolean {
 // =====================================
 
 export async function listOrders(
-  req: Request,
+  _req: Request,
   res: Response
-): Promise<void> {
-  try {
-    const {
-      search,
-      status,
-      startDate,
-      endDate,
-    } = req.query;
+) {
+  const query =
+    res.locals.validated.query as OrderQuery;
 
-    // Validasi filter status.
-    if (
-      status !== undefined &&
-      (
-        typeof status !== "string" ||
-        (
-          status !== "" &&
-          !validStatuses.includes(
-            status as OrderStatus
-          )
-        )
-      )
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Filter status tidak valid.",
-      });
-      return;
-    }
+  const data = await getOrders(query);
 
-    // Validasi tanggal mulai.
-    if (
-      startDate !== undefined &&
-      (
-        typeof startDate !== "string" ||
-        !isValidDate(startDate)
-      )
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Tanggal mulai tidak valid.",
-      });
-      return;
-    }
-
-    // Validasi tanggal akhir.
-    if (
-      endDate !== undefined &&
-      (
-        typeof endDate !== "string" ||
-        !isValidDate(endDate)
-      )
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Tanggal akhir tidak valid.",
-      });
-      return;
-    }
-
-    if (
-      typeof startDate === "string" &&
-      typeof endDate === "string" &&
-      startDate > endDate
-    ) {
-      res.status(400).json({
-        success: false,
-        message:
-          "Tanggal mulai tidak boleh melebihi tanggal akhir.",
-      });
-      return;
-    }
-
-    const data = await getOrders({
-      search:
-        typeof search === "string"
-          ? search.trim()
-          : undefined,
-
-      status:
-        typeof status === "string"
-          ? status as OrderStatus | ""
-          : "",
-
-      startDate:
-        typeof startDate === "string"
-          ? startDate
-          : undefined,
-
-      endDate:
-        typeof endDate === "string"
-          ? endDate
-          : undefined,
-    });
-
-    res.status(200).json({
-      data,
-    });
-  } catch (error) {
-    console.error(
-      "Gagal mengambil pesanan:",
-      error
-    );
-
-    res.status(500).json({
-      success: false,
-      message: "Gagal mengambil data pesanan.",
-    });
-  }
+  return successResponse(
+    res,
+    "Daftar pesanan berhasil diambil.",
+    data
+  );
 }
 
 // =====================================
@@ -189,43 +55,27 @@ export async function listOrders(
 // =====================================
 
 export async function getOrderDetail(
-  req: Request,
+  _req: Request,
   res: Response
-): Promise<void> {
-  const identifier =
-    getOrderIdentifier(req, res);
+) {
+  const { identifier } =
+    res.locals.validated.params as OrderIdentifier;
 
-  if (!identifier) {
-    return;
-  }
+  const data =
+    await getOrderByIdentifier(identifier);
 
-  try {
-    const data =
-      await getOrderByIdentifier(identifier);
-
-    if (!data) {
-      res.status(404).json({
-        success: false,
-        message: "Pesanan tidak ditemukan.",
-      });
-      return;
-    }
-
-    res.status(200).json({
-      data,
-    });
-  } catch (error) {
-    console.error(
-      "Gagal mengambil detail pesanan:",
-      error
+  if (!data) {
+    throw new AppError(
+      "Pesanan tidak ditemukan.",
+      404
     );
-
-    res.status(500).json({
-      success: false,
-      message:
-        "Gagal mengambil detail pesanan.",
-    });
   }
+
+  return successResponse(
+    res,
+    "Detail pesanan berhasil diambil.",
+    data
+  );
 }
 
 // =====================================
@@ -236,97 +86,55 @@ export async function getOrderDetail(
 export async function changeOrderStatus(
   req: Request,
   res: Response
-): Promise<void> {
-  const identifier =
-    getOrderIdentifier(req, res);
+) {
+  const { identifier } =
+    res.locals.validated.params as OrderIdentifier;
 
-  if (!identifier) {
-    return;
+  const { status, adminNote } =
+    req.body as UpdateOrderStatusBody;
+
+  // Memastikan pesanan tersedia.
+  const existing =
+    await getOrderByIdentifier(identifier);
+
+  if (!existing) {
+    throw new AppError(
+      "Pesanan tidak ditemukan.",
+      404
+    );
   }
 
-  try {
-    const {
+  // Memperbarui status berdasarkan ID unik.
+  const updated =
+    await updateOrderStatusById(
+      existing.id,
       status,
-      adminNote,
-    } = req.body ?? {};
-
-    // Validasi status pesanan.
-    if (
-      typeof status !== "string" ||
-      !validStatuses.includes(
-        status as OrderStatus
-      )
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Status pesanan tidak valid.",
-      });
-      return;
-    }
-
-    // Validasi catatan admin.
-    if (
-      adminNote !== undefined &&
-      (
-        typeof adminNote !== "string"
-      )
-    ) {
-      res.status(400).json({
-        success: false,
-        message:
-          "Catatan admin harus berupa teks.",
-      });
-      return;
-    }
-
-    // Pastikan pesanan tersedia.
-    const existing =
-      await getOrderByIdentifier(identifier);
-
-    if (!existing) {
-      res.status(404).json({
-        success: false,
-        message: "Pesanan tidak ditemukan.",
-      });
-      return;
-    }
-
-    // Perbarui status pada database.
-    const updated =
-      await updateOrderStatus(
-        identifier,
-        status as OrderStatus,
-        adminNote
-      );
-
-    if (!updated) {
-      res.status(500).json({
-        success: false,
-        message:
-          "Status pesanan gagal diperbarui.",
-      });
-      return;
-    }
-
-    // Ambil kembali data terbaru.
-    const data =
-      await getOrderByIdentifier(identifier);
-
-    res.status(200).json({
-      message:
-        "Status pesanan berhasil diperbarui.",
-      data,
-    });
-  } catch (error) {
-    console.error(
-      "Gagal memperbarui status pesanan:",
-      error
+      adminNote
     );
 
-    res.status(500).json({
-      success: false,
-      message:
-        "Gagal memperbarui status pesanan.",
-    });
+  if (!updated) {
+    throw new AppError(
+      "Status pesanan gagal diperbarui.",
+      500
+    );
   }
+
+  // Mengambil data pesanan terbaru.
+  const data =
+    await getOrderByIdentifier(
+      existing.orderNumber
+    );
+
+  if (!data) {
+    throw new AppError(
+      "Data pesanan terbaru tidak ditemukan.",
+      404
+    );
+  }
+
+  return successResponse(
+    res,
+    "Status pesanan berhasil diperbarui.",
+    data
+  );
 }

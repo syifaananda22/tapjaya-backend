@@ -1,6 +1,4 @@
 
-import "dotenv/config";
-
 import express from "express";
 import cors from "cors";
 import path from "path";
@@ -31,38 +29,48 @@ import mobileRecommendationRoutes from "./routes/mobile/mobileRecommendation.rou
 // =====================================
 
 import { verifyToken } from "./middleware/verifyToken";
+import { authorizeRoles } from "./middleware/rbac.middleware";
+import { errorHandler } from "./middleware/errorHandler";
+import { notFound } from "./middleware/notFound";
+
+// =====================================
+// UTILITIES
+// =====================================
+
+import { AppError } from "./utils/AppError";
+import { successResponse } from "./utils/apiResponse";
 
 // =====================================
 // INITIALIZATION
 // =====================================
 
 const app = express();
-const PORT = Number(process.env.PORT || 5000);
 
 // =====================================
 // CORS CONFIGURATION
 // =====================================
 
-// Mengizinkan frontend lokal di localhost/127.0.0.1
-// dengan port apa pun, termasuk Flutter Web.
-
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Request tanpa origin, misalnya Flutter native.
       if (!origin) {
         return callback(null, true);
       }
 
       const isLocalOrigin =
-        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
+          origin
+        );
 
       if (isLocalOrigin) {
         return callback(null, true);
       }
 
       return callback(
-        new Error("CORS: Origin tidak diizinkan.")
+        new AppError(
+          "Origin tidak diizinkan.",
+          403
+        )
       );
     },
 
@@ -79,6 +87,7 @@ app.use(
       "Content-Type",
       "Authorization",
       "Accept",
+      "X-Admin-Setup-Key",
     ],
 
     credentials: true,
@@ -102,18 +111,11 @@ app.use(
 // STATIC FILES
 // =====================================
 
-// Default folder:
-// tapjaya-backend/uploads
-//
-// Dapat diubah melalui environment variable UPLOAD_DIR.
-
+// Dipertahankan sementara untuk gambar lama.
 const uploadDirectory = path.resolve(
   process.env.UPLOAD_DIR ||
     path.join(process.cwd(), "uploads")
 );
-
-// Akses gambar melalui:
-// http://localhost:5000/uploads/nama-file.jpg
 
 app.use(
   "/uploads",
@@ -124,74 +126,74 @@ app.use(
 // GENERAL ROUTES
 // =====================================
 
-// Upload gambar produk.
-app.use("/api/upload", uploadRoutes);
-
-// Cek koneksi backend.
 app.get("/", (_req, res) => {
-  return res.status(200).json({
-    success: true,
-    message: "TAP JAYA Backend berjalan",
-  });
+  return successResponse(
+    res,
+    "TAP JAYA Backend berjalan"
+  );
 });
+
+// Upload gambar produk
+app.use("/api/upload", uploadRoutes);
 
 // =====================================
 // WEB ADMIN API
 // =====================================
 
-// Autentikasi admin.
+// Autentikasi admin
 app.use("/api/auth", authRoutes);
 
-// Verifikasi token admin.
+// Verifikasi token admin
 app.get(
   "/api/auth/me",
   verifyToken,
+  authorizeRoles("admin"),
   (_req, res) => {
-    return res.status(200).json({
-      success: true,
-      message: "Token valid. Akses admin diterima.",
-    });
+    return successResponse(
+      res,
+      "Token valid. Akses admin diterima."
+    );
   }
 );
 
-// Dashboard.
+// Dashboard
 app.use("/api/dashboard", dashboardRoutes);
 
-// Manajemen pesanan admin.
+// Pesanan
 app.use("/api/orders", orderRoutes);
 
-// Manajemen produk.
+// Produk
 app.use("/api/products", productRoutes);
 
-// Laporan keuangan.
+// Laporan
 app.use("/api/reports", reportRoutes);
 
-// Pengaturan.
+// Pengaturan
 app.use("/api/settings", settingsRoutes);
 
 // =====================================
 // MOBILE API
 // =====================================
 
-// 1. Daftar produk pelanggan.
+// Daftar produk pelanggan
 app.use(
   "/api/mobile/products",
   mobileProductRoutes
 );
 
-// 2. Checkout pelanggan.
+// Checkout pelanggan
 app.use(
   "/api/mobile/checkout",
   mobileCheckoutRoutes
 );
 
-// 3. Detail dan status pesanan.
+// Detail dan status pesanan
 app.use(
   "/api/mobile/orders",
   mobileOrderRoutes
 );
 
-// 4. Rekomendasi menu AI.
+// Rekomendasi menu AI
 app.use(
   "/api/mobile/recommendations",
   mobileRecommendationRoutes
@@ -201,75 +203,16 @@ app.use(
 // 404 HANDLER
 // =====================================
 
-app.use((_req, res) => {
-  return res.status(404).json({
-    success: false,
-    message: "Endpoint tidak ditemukan.",
-  });
-});
+app.use(notFound);
 
 // =====================================
-// GLOBAL ERROR HANDLER
+// CENTRALIZED ERROR HANDLER
 // =====================================
 
-app.use(
-  (
-    error: unknown,
-    _req: express.Request,
-    res: express.Response,
-    _next: express.NextFunction
-  ) => {
-    console.error("Server error:", error);
-
-    if (
-      error instanceof Error &&
-      error.message.includes("CORS")
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Origin tidak diizinkan.",
-      });
-    }
-
-    return res.status(500).json({
-      success: false,
-      message: "Terjadi kesalahan pada server.",
-    });
-  }
-);
+app.use(errorHandler);
 
 // =====================================
-// START SERVER
+// EXPORT APP
 // =====================================
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log("----------------------------------");
-  console.log("TAP JAYA BACKEND BERJALAN");
-  console.log("----------------------------------");
-
-  console.log(
-    `Server: http://localhost:${PORT}`
-  );
-
-  console.log(
-    `Upload directory: ${uploadDirectory}`
-  );
-
-  console.log(
-    `Products: http://localhost:${PORT}/api/mobile/products`
-  );
-
-  console.log(
-    `Checkout: http://localhost:${PORT}/api/mobile/checkout`
-  );
-
-  console.log(
-    `Orders: http://localhost:${PORT}/api/mobile/orders`
-  );
-
-  console.log(
-    `Recommendations: http://localhost:${PORT}/api/mobile/recommendations`
-  );
-
-  console.log("----------------------------------");
-});
+export default app;

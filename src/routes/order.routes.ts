@@ -1,27 +1,86 @@
 
 import { Router } from "express";
+
+// =====================================
+// MIDDLEWARE
+// =====================================
+
 import { verifyToken } from "../middleware/verifyToken";
+import { authorizeRoles } from "../middleware/rbac.middleware";
+import { validateRequest } from "../middleware/validateRequest";
+
+// =====================================
+// CONTROLLERS
+// =====================================
+
 import {
-    listOrders,
-    getOrderDetail,
-    changeOrderStatus,
+  listOrders,
+  getOrderDetail,
+  changeOrderStatus,
 } from "../controllers/order.controller";
+
+// =====================================
+// VALIDATORS
+// =====================================
+
+import {
+  orderIdentifierSchema,
+  orderQuerySchema,
+  updateOrderStatusSchema,
+} from "../validators/order.validator";
 
 const router = Router();
 
-// Semua endpoint pesanan wajib menggunakan JWT.
-router.use(verifyToken);
+// =====================================
+// AUTHENTICATION & AUTHORIZATION
+// =====================================
 
-// GET /api/orders
-// Mengambil daftar pesanan.
-router.get("/", listOrders);
+router.use(
+  verifyToken,
+  authorizeRoles("admin")
+);
 
-// GET /api/orders/:identifier
-// Mengambil detail pesanan.
-router.get("/:identifier", getOrderDetail);
+// =====================================
+// GET ALL ORDERS
+// =====================================
 
-// PATCH /api/orders/:identifier/status
-// Memperbarui status pesanan.
-router.patch("/:identifier/status", changeOrderStatus);
+router.get(
+  "/",
+  validateRequest(
+    orderQuerySchema,
+    "query"
+  ),
+  listOrders
+);
+
+// =====================================
+// GET ORDER DETAIL
+// =====================================
+
+router.get(
+  "/:identifier",
+  validateRequest(
+    orderIdentifierSchema,
+    "params"
+  ),
+  getOrderDetail
+);
+
+// =====================================
+// UPDATE ORDER STATUS
+// =====================================
+
+router.patch(
+  "/:identifier/status",
+  validateRequest(
+    orderIdentifierSchema,
+    "params"
+  ),
+  validateRequest(
+    updateOrderStatusSchema,
+    "body"
+  ),
+  changeOrderStatus
+);
 
 export default router;

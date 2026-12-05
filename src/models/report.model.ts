@@ -2,6 +2,10 @@
 import pool from "../config/database";
 import type { RowDataPacket } from "mysql2";
 
+// =====================================
+// TYPES
+// =====================================
+
 export type Period =
   | "today"
   | "week"
@@ -14,8 +18,24 @@ type Range = {
   end: string;
 };
 
-function dayString(date: Date) {
+type ReportSummary = {
+  totalOrders: number;
+  totalRevenue: number;
+  averageOrder: number;
+};
+
+type ChartValue = {
+  revenue: number;
+  orders: number;
+};
+
+// =====================================
+// DATE HELPERS
+// =====================================
+
+function dayString(date: Date): string {
   const year = date.getFullYear();
+
   const month = String(
     date.getMonth() + 1
   ).padStart(2, "0");
@@ -31,7 +51,7 @@ function shift(
   date: Date,
   unit: "day" | "month",
   offset: number
-) {
+): Date {
   const d = new Date(date);
 
   if (unit === "day") {
@@ -42,6 +62,10 @@ function shift(
 
   return d;
 }
+
+// =====================================
+// REPORT PERIODS
+// =====================================
 
 function periods(
   period: Period
@@ -86,6 +110,10 @@ function periods(
 
   let dates: Date[] = [];
 
+  // ===================================
+  // TODAY
+  // ===================================
+
   if (period === "today") {
     previousBegin = shift(
       begin,
@@ -94,9 +122,17 @@ function periods(
     );
 
     previousEnd = begin;
+
     comparison = "dari kemarin";
+
     dates = [begin];
-  } else if (period === "week") {
+  }
+
+  // ===================================
+  // WEEK
+  // ===================================
+
+  else if (period === "week") {
     begin = shift(
       today,
       "day",
@@ -119,7 +155,13 @@ function periods(
       { length: 7 },
       (_, i) => shift(begin, "day", i)
     );
-  } else if (period === "month") {
+  }
+
+  // ===================================
+  // MONTH
+  // ===================================
+
+  else if (period === "month") {
     begin = new Date(
       today.getFullYear(),
       today.getMonth(),
@@ -154,7 +196,13 @@ function periods(
       },
       (_, i) => shift(begin, "day", i)
     );
-  } else if (period === "sixMonths") {
+  }
+
+  // ===================================
+  // SIX MONTHS
+  // ===================================
+
+  else if (period === "sixMonths") {
     begin = new Date(
       today.getFullYear(),
       today.getMonth() - 5,
@@ -191,7 +239,13 @@ function periods(
           12
         )
     );
-  } else {
+  }
+
+  // ===================================
+  // YEAR
+  // ===================================
+
+  else {
     begin = new Date(
       today.getFullYear(),
       0,
@@ -234,44 +288,67 @@ function periods(
       start: dayString(begin),
       end: dayString(end),
     },
+
     previous: {
       start: dayString(previousBegin),
       end: dayString(previousEnd),
     },
+
     comparison,
     dates,
   };
 }
 
-async function summary(range: Range) {
+// =====================================
+// REPORT SUMMARY
+// =====================================
+
+async function summary(
+  range: Range
+): Promise<ReportSummary> {
   const [rows] =
     await pool.execute<RowDataPacket[]>(
-      `SELECT
-         COUNT(*) AS totalOrders,
-         COALESCE(SUM(total), 0) AS totalRevenue
-       FROM orders
-       WHERE status = 'Selesai'
-         AND ordered_at >= ?
-         AND ordered_at < ?`,
-      [range.start, range.end]
+      `
+        SELECT
+          COUNT(*) AS totalOrders,
+          COALESCE(
+            SUM(total),
+            0
+          ) AS totalRevenue
+
+        FROM orders
+
+        WHERE status = 'Selesai'
+          AND ordered_at >= ?
+          AND ordered_at < ?
+      `,
+      [
+        range.start,
+        range.end,
+      ]
     );
 
   const totalOrders = Number(
-    rows[0].totalOrders
+    rows[0]?.totalOrders ?? 0
   );
 
   const totalRevenue = Number(
-    rows[0].totalRevenue
+    rows[0]?.totalRevenue ?? 0
   );
 
   return {
     totalOrders,
     totalRevenue,
+
     averageOrder: totalOrders
       ? totalRevenue / totalOrders
       : 0,
   };
 }
+
+// =====================================
+// PERCENTAGE CHANGE
+// =====================================
 
 function change(
   current: number,
@@ -286,16 +363,28 @@ function change(
   );
 }
 
+// =====================================
+// GET REPORT OVERVIEW
+// =====================================
+
 export async function getOverview(
   period: Period
 ) {
   const p = periods(period);
+
+  // ===================================
+  // CURRENT AND PREVIOUS SUMMARY
+  // ===================================
 
   const [current, previous] =
     await Promise.all([
       summary(p.current),
       summary(p.previous),
     ]);
+
+  // ===================================
+  // CHART GROUPING
+  // ===================================
 
   const group =
     period === "today"
@@ -305,26 +394,42 @@ export async function getOverview(
         ? "DATE_FORMAT(o.ordered_at, '%Y-%m')"
         : "DATE_FORMAT(o.ordered_at, '%Y-%m-%d')";
 
-  // Grafik pendapatan dan jumlah pesanan
+  // ===================================
+  // REVENUE AND ORDERS CHART
+  // ===================================
+
   const [chartRows] =
     await pool.execute<RowDataPacket[]>(
-      `SELECT
-         ${group} AS bucket,
-         COUNT(*) AS orders,
-         COALESCE(SUM(o.total), 0) AS revenue
-       FROM orders o
-       WHERE o.status = 'Selesai'
-         AND o.ordered_at >= ?
-         AND o.ordered_at < ?
-       GROUP BY bucket
-       ORDER BY bucket`,
+      `
+        SELECT
+          ${group} AS bucket,
+
+          COUNT(*) AS orders,
+
+          COALESCE(
+            SUM(o.total),
+            0
+          ) AS revenue
+
+        FROM orders o
+
+        WHERE o.status = 'Selesai'
+          AND o.ordered_at >= ?
+          AND o.ordered_at < ?
+
+        GROUP BY bucket
+        ORDER BY bucket
+      `,
       [
         p.current.start,
         p.current.end,
       ]
     );
 
-  const mapped = new Map(
+  const mapped = new Map<
+    string,
+    ChartValue
+  >(
     chartRows.map((r) => [
       String(r.bucket),
       {
@@ -346,6 +451,7 @@ export async function getOverview(
 
             return {
               label: `${key}:00`,
+
               ...(mapped.get(key) ?? {
                 revenue: 0,
                 orders: 0,
@@ -382,6 +488,7 @@ export async function getOverview(
 
           return {
             label,
+
             ...(mapped.get(key) ?? {
               revenue: 0,
               orders: 0,
@@ -389,26 +496,46 @@ export async function getOverview(
           };
         });
 
-  // Menu terlaris dari transaksi selesai
+  // ===================================
+  // BEST SELLING MENUS
+  // ===================================
+
   const [topRows] =
     await pool.execute<RowDataPacket[]>(
-      `SELECT
-         oi.product_name AS name,
-         SUM(oi.quantity) AS sold,
-         COALESCE(SUM(oi.subtotal), 0) AS revenue,
-         MAX(p.id) AS id,
-         MAX(p.image) AS image
-       FROM order_items oi
-       JOIN orders o
-         ON o.id = oi.order_id
-       LEFT JOIN products p
-         ON p.id = oi.product_id
-       WHERE o.status = 'Selesai'
-         AND o.ordered_at >= ?
-         AND o.ordered_at < ?
-       GROUP BY oi.product_name
-       ORDER BY sold DESC, revenue DESC
-       LIMIT 5`,
+      `
+        SELECT
+          oi.product_name AS name,
+
+          SUM(oi.quantity) AS sold,
+
+          COALESCE(
+            SUM(oi.subtotal),
+            0
+          ) AS revenue,
+
+          MAX(p.id) AS id,
+          MAX(p.image) AS image
+
+        FROM order_items oi
+
+        JOIN orders o
+          ON o.id = oi.order_id
+
+        LEFT JOIN products p
+          ON p.id = oi.product_id
+
+        WHERE o.status = 'Selesai'
+          AND o.ordered_at >= ?
+          AND o.ordered_at < ?
+
+        GROUP BY oi.product_name
+
+        ORDER BY
+          sold DESC,
+          revenue DESC
+
+        LIMIT 5
+      `,
       [
         p.current.start,
         p.current.end,
@@ -418,37 +545,64 @@ export async function getOverview(
   const bestMenus = topRows.map(
     (r, i) => ({
       id: Number(r.id ?? i + 1),
+
       name: String(r.name),
+
       sold: Number(r.sold),
+
       revenue: Number(r.revenue),
+
       image: r.image
         ? String(r.image)
         : null,
     })
   );
 
-  // Pendapatan per kategori
+  // ===================================
+  // REVENUE BY CATEGORY
+  // ===================================
+
   const [categoryRows] =
     await pool.execute<RowDataPacket[]>(
-      `SELECT
-         COALESCE(p.category, 'Lainnya') AS name,
-         COALESCE(SUM(oi.subtotal), 0) AS revenue
-       FROM order_items oi
-       JOIN orders o
-         ON o.id = oi.order_id
-       LEFT JOIN products p
-         ON p.id = oi.product_id
-       WHERE o.status = 'Selesai'
-         AND o.ordered_at >= ?
-         AND o.ordered_at < ?
-       GROUP BY COALESCE(p.category, 'Lainnya')`,
+      `
+        SELECT
+          COALESCE(
+            p.category,
+            'Lainnya'
+          ) AS name,
+
+          COALESCE(
+            SUM(oi.subtotal),
+            0
+          ) AS revenue
+
+        FROM order_items oi
+
+        JOIN orders o
+          ON o.id = oi.order_id
+
+        LEFT JOIN products p
+          ON p.id = oi.product_id
+
+        WHERE o.status = 'Selesai'
+          AND o.ordered_at >= ?
+          AND o.ordered_at < ?
+
+        GROUP BY COALESCE(
+          p.category,
+          'Lainnya'
+        )
+      `,
       [
         p.current.start,
         p.current.end,
       ]
     );
 
-  const revenueMap = new Map(
+  const revenueMap = new Map<
+    string,
+    number
+  >(
     categoryRows.map((r) => [
       String(r.name),
       Number(r.revenue),
@@ -457,7 +611,10 @@ export async function getOverview(
 
   const categoryTotal = Array.from(
     revenueMap.values()
-  ).reduce((a, b) => a + b, 0);
+  ).reduce(
+    (a, b) => a + b,
+    0
+  );
 
   const mainCategories = [
     "Makanan",
@@ -468,6 +625,7 @@ export async function getOverview(
 
   const names = [
     ...mainCategories,
+
     ...Array.from(
       revenueMap.keys()
     ).filter(
@@ -479,6 +637,7 @@ export async function getOverview(
   const categories = names.map(
     (name) => ({
       name,
+
       value: categoryTotal
         ? (
             (revenueMap.get(name) ?? 0) /
@@ -488,8 +647,13 @@ export async function getOverview(
     })
   );
 
+  // ===================================
+  // FINAL REPORT DATA
+  // ===================================
+
   return {
     ...current,
+
     comparison: p.comparison,
 
     revenueChange: change(

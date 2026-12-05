@@ -1,6 +1,17 @@
 
 import { Router } from "express";
+
+// =====================================
+// MIDDLEWARE
+// =====================================
+
 import { verifyToken } from "../middleware/verifyToken";
+import { authorizeRoles } from "../middleware/rbac.middleware";
+import { validateRequest } from "../middleware/validateRequest";
+
+// =====================================
+// CONTROLLERS
+// =====================================
 
 import {
   listProducts,
@@ -11,16 +22,103 @@ import {
   removeProduct,
 } from "../controllers/product.controller";
 
+// =====================================
+// VALIDATORS
+// =====================================
+
+import {
+  productIdSchema,
+  productBodySchema,
+  productStatusSchema,
+  productQuerySchema,
+} from "../validators/product.validator";
+
 const router = Router();
 
-// Seluruh endpoint produk khusus admin
-router.use(verifyToken);
+// =====================================
+// AUTHENTICATION & AUTHORIZATION
+// =====================================
 
-router.get("/", listProducts);
-router.get("/:id", getProduct);
-router.post("/", addProduct);
-router.put("/:id", editProduct);
-router.patch("/:id/status", changeProductStatus);
-router.delete("/:id", removeProduct);
+router.use(
+  verifyToken,
+  authorizeRoles("admin")
+);
+
+// =====================================
+// GET ALL PRODUCTS
+// =====================================
+
+router.get(
+  "/",
+  validateRequest(
+    productQuerySchema,
+    "query"
+  ),
+  listProducts
+);
+
+// =====================================
+// GET PRODUCT DETAIL
+// =====================================
+
+router.get(
+  "/:id",
+  validateRequest(
+    productIdSchema,
+    "params"
+  ),
+  getProduct
+);
+
+// =====================================
+// CREATE PRODUCT
+// =====================================
+
+router.post(
+  "/",
+  validateRequest(productBodySchema),
+  addProduct
+);
+
+// =====================================
+// UPDATE PRODUCT
+// =====================================
+
+router.put(
+  "/:id",
+  validateRequest(
+    productIdSchema,
+    "params"
+  ),
+  validateRequest(productBodySchema),
+  editProduct
+);
+
+// =====================================
+// UPDATE PRODUCT STATUS
+// =====================================
+
+router.patch(
+  "/:id/status",
+  validateRequest(
+    productIdSchema,
+    "params"
+  ),
+  validateRequest(productStatusSchema),
+  changeProductStatus
+);
+
+// =====================================
+// SOFT DELETE PRODUCT
+// =====================================
+
+router.delete(
+  "/:id",
+  validateRequest(
+    productIdSchema,
+    "params"
+  ),
+  removeProduct
+);
 
 export default router;
