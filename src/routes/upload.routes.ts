@@ -12,7 +12,7 @@ import fs from "fs";
 import { randomUUID } from "crypto";
 
 import { verifyToken } from "../middleware/verifyToken";
-
+import { authorizeRoles } from "../middleware/rbac.middleware";
 const router = Router();
 
 const directory = path.resolve(
@@ -68,6 +68,7 @@ router.post(
   "/products",
 
   verifyToken,
+  authorizeRoles("admin"),
 
   (
     req: Request,

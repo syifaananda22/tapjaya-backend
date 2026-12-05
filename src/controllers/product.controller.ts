@@ -1,334 +1,187 @@
 
 import type { Request, Response } from "express";
+
 import * as Product from "../models/product.model";
 
-// Batas harga sesuai revisi dosen
-const MIN_PRICE = 10000;
-const MAX_PRICE = 100000000;
+import { AppError } from "../utils/AppError";
+import { successResponse } from "../utils/apiResponse";
 
-// Memvalidasi input produk
-function validateProduct(body: unknown): string | null {
-  if (
-    !body ||
-    typeof body !== "object" ||
-    Array.isArray(body)
-  ) {
-    return "Data produk tidak valid.";
-  }
+import type {
+  ProductId,
+  ProductBody,
+  ProductStatus,
+  ProductQuery,
+} from "../validators/product.validator";
 
-  const data = body as Record<string, unknown>;
-
-  // Validasi nama produk
-  if (
-    typeof data.name !== "string" ||
-    !data.name.trim()
-  ) {
-    return "Nama produk wajib diisi.";
-  }
-
-  // Validasi kategori
-  if (
-    typeof data.category !== "string" ||
-    !data.category.trim()
-  ) {
-    return "Kategori wajib diisi.";
-  }
-
-  // Validasi harga produk
-  if (
-    data.price === null ||
-    data.price === undefined ||
-    data.price === "" ||
-    (typeof data.price !== "string" &&
-      typeof data.price !== "number") ||
-    !Number.isInteger(Number(data.price)) ||
-    Number(data.price) < MIN_PRICE ||
-    Number(data.price) > MAX_PRICE
-  ) {
-    return "Harga minimal Rp10.000 dan maksimal Rp100.000.000.";
-  }
-
-  // Validasi stok produk
-  if (
-    data.stock === null ||
-    data.stock === undefined ||
-    data.stock === "" ||
-    (typeof data.stock !== "string" &&
-      typeof data.stock !== "number") ||
-    !Number.isInteger(Number(data.stock)) ||
-    Number(data.stock) < 0
-  ) {
-    return "Stok harus berupa bilangan bulat minimal 0.";
-  }
-
-  // Validasi gambar
-  if (
-    data.image != null &&
-    typeof data.image !== "string"
-  ) {
-    return "Format gambar tidak valid.";
-  }
-
-  // Validasi status produk
-  if (
-    data.is_active !== undefined &&
-    typeof data.is_active !== "boolean"
-  ) {
-    return "Status produk tidak valid.";
-  }
-
-  return null;
-}
-
+// =====================================
 // GET /api/products
+// =====================================
+
 export async function listProducts(
-  req: Request,
+  _req: Request,
   res: Response
 ) {
-  try {
-    const data = await Product.getProducts({
-      search:
-        typeof req.query.search === "string"
-          ? req.query.search
-          : undefined,
+  const query =
+    res.locals.validated.query as ProductQuery;
 
-      category:
-        typeof req.query.category === "string"
-          ? req.query.category
-          : undefined,
+  const data = await Product.getProducts(query);
 
-      status:
-        typeof req.query.status === "string"
-          ? req.query.status
-          : undefined,
-    });
-
-    return res.json({ data });
-  } catch (error) {
-    console.error(
-      "Gagal mengambil produk:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Gagal mengambil produk.",
-    });
-  }
+  return successResponse(
+    res,
+    "Daftar produk berhasil diambil.",
+    data
+  );
 }
 
+// =====================================
 // GET /api/products/:id
+// =====================================
+
 export async function getProduct(
-  req: Request,
+  _req: Request,
   res: Response
 ) {
-  try {
-    const id = Number(req.params.id);
+  const { id } =
+    res.locals.validated.params as ProductId;
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "ID produk tidak valid.",
-      });
-    }
+  const data = await Product.getProductById(id);
 
-    const data =
-      await Product.getProductById(id);
-
-    if (!data) {
-      return res.status(404).json({
-        message: "Produk tidak ditemukan.",
-      });
-    }
-
-    return res.json({ data });
-  } catch (error) {
-    console.error(
-      "Gagal mengambil detail produk:",
-      error
+  if (!data) {
+    throw new AppError(
+      "Produk tidak ditemukan.",
+      404
     );
-
-    return res.status(500).json({
-      message: "Gagal mengambil detail produk.",
-    });
   }
+
+  return successResponse(
+    res,
+    "Detail produk berhasil diambil.",
+    data
+  );
 }
 
+// =====================================
 // POST /api/products
+// =====================================
+
 export async function addProduct(
   req: Request,
   res: Response
 ) {
-  try {
-    const error = validateProduct(req.body);
+  const body = req.body as ProductBody;
 
-    if (error) {
-      return res.status(400).json({
-        message: error,
-      });
-    }
+  const data = await Product.createProduct(body);
 
-    const data =
-      await Product.createProduct({
-        ...req.body,
-        price: Number(req.body.price),
-        stock: Number(req.body.stock),
-      });
-
-    return res.status(201).json({
-      message: "Produk berhasil ditambahkan.",
-      data,
-    });
-  } catch (error) {
-    console.error(
-      "Gagal menambahkan produk:",
-      error
+  if (!data) {
+    throw new AppError(
+      "Gagal mengambil produk yang baru dibuat.",
+      500
     );
-
-    return res.status(500).json({
-      message: "Gagal menambahkan produk.",
-    });
   }
+
+  return successResponse(
+    res,
+    "Produk berhasil ditambahkan.",
+    data,
+    201
+  );
 }
 
+// =====================================
 // PUT /api/products/:id
+// =====================================
+
 export async function editProduct(
   req: Request,
   res: Response
 ) {
-  try {
-    const id = Number(req.params.id);
+  const { id } =
+    res.locals.validated.params as ProductId;
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "ID produk tidak valid.",
-      });
-    }
+  const body = req.body as ProductBody;
 
-    const error = validateProduct(req.body);
+  const data = await Product.updateProduct(
+    id,
+    body
+  );
 
-    if (error) {
-      return res.status(400).json({
-        message: error,
-      });
-    }
-
-    const data =
-      await Product.updateProduct(id, {
-        ...req.body,
-        price: Number(req.body.price),
-        stock: Number(req.body.stock),
-      });
-
-    if (!data) {
-      return res.status(404).json({
-        message: "Produk tidak ditemukan.",
-      });
-    }
-
-    return res.json({
-      message: "Produk berhasil diperbarui.",
-      data,
-    });
-  } catch (error) {
-    console.error(
-      "Gagal memperbarui produk:",
-      error
+  if (!data) {
+    throw new AppError(
+      "Produk tidak ditemukan.",
+      404
     );
-
-    return res.status(500).json({
-      message: "Gagal memperbarui produk.",
-    });
   }
+
+  return successResponse(
+    res,
+    "Produk berhasil diperbarui.",
+    data
+  );
 }
 
+// =====================================
 // PATCH /api/products/:id/status
+// =====================================
+
 export async function changeProductStatus(
   req: Request,
   res: Response
 ) {
-  try {
-    const id = Number(req.params.id);
-    const isActive = req.body?.is_active;
+  const { id } =
+    res.locals.validated.params as ProductId;
 
-    if (
-      !Number.isInteger(id) ||
-      id <= 0 ||
-      typeof isActive !== "boolean"
-    ) {
-      return res.status(400).json({
-        message: "Data status tidak valid.",
-      });
-    }
+  const { is_active } =
+    req.body as ProductStatus;
 
-    const updated =
-      await Product.setProductStatus(
-        id,
-        isActive
-      );
-
-    if (!updated) {
-      return res.status(404).json({
-        message: "Produk tidak ditemukan.",
-      });
-    }
-
-    return res.json({
-      message:
-        "Status produk berhasil diperbarui.",
-    });
-  } catch (error) {
-    console.error(
-      "Gagal mengubah status:",
-      error
+  const updated =
+    await Product.setProductStatus(
+      id,
+      is_active
     );
 
-    return res.status(500).json({
-      message:
-        "Gagal mengubah status produk.",
-    });
+  if (!updated) {
+    throw new AppError(
+      "Produk tidak ditemukan.",
+      404
+    );
   }
+
+  return successResponse(
+    res,
+    "Status produk berhasil diperbarui."
+  );
 }
 
+// =====================================
 // DELETE /api/products/:id
+// =====================================
+
 export async function removeProduct(
-  req: Request,
+  _req: Request,
   res: Response
 ) {
-  try {
-    const id = Number(req.params.id);
+  const { id } =
+    res.locals.validated.params as ProductId;
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "ID produk tidak valid.",
-      });
-    }
+  // Soft delete:
+  // Produk dinonaktifkan, bukan dihapus
+  // secara permanen dari database.
 
-    // Menonaktifkan produk agar
-    // riwayat transaksi tetap aman.
-    const deleted =
-      await Product.setProductStatus(
-        id,
-        false
-      );
-
-    if (!deleted) {
-      return res.status(404).json({
-        message: "Produk tidak ditemukan.",
-      });
-    }
-
-    return res.json({
-      message:
-        "Produk berhasil dinonaktifkan.",
-    });
-  } catch (error) {
-    console.error(
-      "Gagal menonaktifkan produk:",
-      error
+  const deleted =
+    await Product.setProductStatus(
+      id,
+      false
     );
 
-    return res.status(500).json({
-      message:
-        "Gagal menonaktifkan produk.",
-    });
+  if (!deleted) {
+    throw new AppError(
+      "Produk tidak ditemukan.",
+      404
+    );
   }
+
+  return successResponse(
+    res,
+    "Produk berhasil dinonaktifkan."
+  );
 }

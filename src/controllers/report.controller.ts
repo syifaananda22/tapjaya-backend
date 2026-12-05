@@ -4,52 +4,50 @@ import type {
   Response,
 } from "express";
 
+// =====================================
+// MODELS
+// =====================================
+
 import {
   getOverview,
-  type Period,
 } from "../models/report.model";
 
-const validPeriods: Period[] = [
-  "today",
-  "week",
-  "month",
-  "sixMonths",
-  "year",
-];
+// =====================================
+// UTILITIES
+// =====================================
+
+import {
+  successResponse,
+} from "../utils/apiResponse";
+
+// =====================================
+// VALIDATOR TYPES
+// =====================================
+
+import type {
+  ReportQuery,
+} from "../validators/report.validator";
+
+// =====================================
+// GET REPORT OVERVIEW
+// GET /api/reports/overview
+// =====================================
 
 export async function overview(
-  req: Request,
+  _req: Request,
   res: Response
 ) {
-  const period = req.query.period;
+  // Mengambil query yang sudah divalidasi.
+  const { period } =
+    res.locals.validated.query as ReportQuery;
 
-  if (
-    typeof period !== "string" ||
-    !validPeriods.includes(
-      period as Period
-    )
-  ) {
-    res.status(400).json({
-      message: "Periode laporan tidak valid.",
-    });
-    return;
-  }
+  // Mengambil data laporan penjualan.
+  const data = await getOverview(period);
 
-  try {
-    const data = await getOverview(
-      period as Period
-    );
-
-    res.json({ data });
-  } catch (err) {
-    console.error(
-      "Gagal mengambil laporan:",
-      err
-    );
-
-    res.status(500).json({
-      message:
-        "Gagal mengambil data laporan.",
-    });
-  }
+  // Mengirim response standar.
+  return successResponse(
+    res,
+    "Data laporan berhasil diambil.",
+    data
+  );
 }
