@@ -50,30 +50,24 @@ const app = express();
 // CORS CONFIGURATION
 // =====================================
 
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin) {
-        return callback(null, true);
-      }
+      const allowedOrigins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        process.env.FRONTEND_URL,
+      ].filter(Boolean);
 
-      const isLocalOrigin =
-        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
-          origin
-        );
-
-      if (isLocalOrigin) {
+      if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
 
       return callback(
-        new AppError(
-          "Origin tidak diizinkan.",
-          403
-        )
+        new AppError("Origin tidak diizinkan.", 403)
       );
     },
-
     methods: [
       "GET",
       "POST",
@@ -82,17 +76,16 @@ app.use(
       "DELETE",
       "OPTIONS",
     ],
-
     allowedHeaders: [
       "Content-Type",
       "Authorization",
       "Accept",
       "X-Admin-Setup-Key",
     ],
-
     credentials: true,
   })
 );
+
 
 // =====================================
 // GLOBAL MIDDLEWARE
