@@ -71,6 +71,7 @@ function mapOrder(row: OrderRow) {
 
 // =====================================
 // GET ALL ORDERS
+// OPTIMIZED FOR TIDB CLOUD
 // =====================================
 
 export async function getOrders(
@@ -90,9 +91,9 @@ export async function getOrders(
         OR o.customer_name LIKE ?
         OR EXISTS (
           SELECT 1
-          FROM order_items oi
-          WHERE oi.order_id = o.id
-            AND oi.product_name LIKE ?
+          FROM order_items search_item
+          WHERE search_item.order_id = o.id
+            AND search_item.product_name LIKE ?
         )
       )
     `);
@@ -134,11 +135,10 @@ export async function getOrders(
     ? `WHERE ${conditions.join(" AND ")}`
     : "";
 
-  // =====================================
-  // URUTAN PESANAN ASCENDING
-  // Pesanan lama berada di atas.
-  // Pesanan terbaru berada di bawah.
-  // =====================================
+  const startedAt = Date.now();
+
+  // Mengambil item pertama dari setiap pesanan
+  // menggunakan GROUP BY dan LEFT JOIN.
 
   const [rows] =
     await pool.execute<OrderRow[]>(
@@ -165,23 +165,27 @@ export async function getOrders(
           o.admin_note AS adminNote,
           o.total,
 
-          (
-            SELECT oi.product_name
-            FROM order_items oi
-            WHERE oi.order_id = o.id
-            ORDER BY oi.id ASC
-            LIMIT 1
-          ) AS menu,
-
-          (
-            SELECT oi.product_image
-            FROM order_items oi
-            WHERE oi.order_id = o.id
-            ORDER BY oi.id ASC
-            LIMIT 1
-          ) AS image
+          first_item.product_name AS menu,
+          first_item.product_image AS image
 
         FROM orders o
+
+        LEFT JOIN (
+          SELECT
+            order_id,
+            MIN(id) AS first_item_id
+
+          FROM order_items
+
+          GROUP BY order_id
+        ) first_order_item
+
+          ON first_order_item.order_id = o.id
+
+        LEFT JOIN order_items first_item
+
+          ON first_item.id =
+             first_order_item.first_item_id
 
         ${whereClause}
 
@@ -191,6 +195,10 @@ export async function getOrders(
       `,
       params
     );
+
+  console.log(
+    `[ORDERS] ${rows.length} pesanan berhasil dimuat dalam ${Date.now() - startedAt} ms`
+  );
 
   return rows.map(mapOrder);
 }
@@ -234,21 +242,8 @@ export async function getOrderByIdentifier(
           o.admin_note AS adminNote,
           o.total,
 
-          (
-            SELECT oi.product_name
-            FROM order_items oi
-            WHERE oi.order_id = o.id
-            ORDER BY oi.id ASC
-            LIMIT 1
-          ) AS menu,
-
-          (
-            SELECT oi.product_image
-            FROM order_items oi
-            WHERE oi.order_id = o.id
-            ORDER BY oi.id ASC
-            LIMIT 1
-          ) AS image
+          NULL AS menu,
+          NULL AS image
 
         FROM orders o
 
@@ -295,8 +290,15 @@ export async function getOrderByIdentifier(
       [order.id]
     );
 
+  // Nama menu dan gambar diambil dari
+  // item pertama yang sudah tersedia.
+  const firstItem = items[0];
+
   return {
     ...mapOrder(order),
+
+    menu: firstItem?.name ?? null,
+    image: firstItem?.image ?? null,
 
     items: items.map((item) => ({
       ...item,
