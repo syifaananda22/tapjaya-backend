@@ -1,4 +1,4 @@
-
+import type {} from "../types/express";
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 
