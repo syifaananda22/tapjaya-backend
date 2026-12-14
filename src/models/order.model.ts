@@ -1,4 +1,3 @@
-
 import pool from "../config/database";
 
 import type {
@@ -135,6 +134,12 @@ export async function getOrders(
     ? `WHERE ${conditions.join(" AND ")}`
     : "";
 
+  // =====================================
+  // URUTAN PESANAN ASCENDING
+  // Pesanan lama berada di atas.
+  // Pesanan terbaru berada di bawah.
+  // =====================================
+
   const [rows] =
     await pool.execute<OrderRow[]>(
       `
@@ -181,8 +186,8 @@ export async function getOrders(
         ${whereClause}
 
         ORDER BY
-          o.ordered_at DESC,
-          o.id DESC
+          o.ordered_at ASC,
+          o.id ASC
       `,
       params
     );
