@@ -1,4 +1,3 @@
-
 import pool from "../../config/database";
 
 import type {
@@ -7,6 +6,13 @@ import type {
 } from "mysql2";
 
 import { randomBytes } from "crypto";
+
+// =====================================
+// KONFIGURASI BIAYA PEMBAYARAN
+// =====================================
+
+const TAX_RATE = 0.10;
+const SERVICE_FEE = 2000;
 
 // =====================================
 // TYPES
@@ -234,6 +240,44 @@ function safeAdd(
 }
 
 // =====================================
+// HELPER: HITUNG TOTAL PEMBAYARAN
+// =====================================
+
+function calculatePaymentTotal(
+  subtotal: number
+) {
+  if (
+    !Number.isSafeInteger(subtotal) ||
+    subtotal < 0
+  ) {
+    throw new CheckoutError(
+      "Subtotal pembayaran tidak valid."
+    );
+  }
+
+  // PPN 10%, sesuai perhitungan Flutter.
+  const tax = Math.round(
+    subtotal * TAX_RATE
+  );
+
+  // Biaya layanan satu kali per transaksi.
+  const serviceFee = SERVICE_FEE;
+
+  // Total akhir termasuk PPN dan biaya layanan.
+  const total = safeAdd(
+    safeAdd(subtotal, tax),
+    serviceFee
+  );
+
+  return {
+    subtotal,
+    tax,
+    serviceFee,
+    total,
+  };
+}
+
+// =====================================
 // CREATE MOBILE CHECKOUT
 // =====================================
 
@@ -412,7 +456,9 @@ export async function createMobileCheckout(
         .toString("hex")
         .toUpperCase()}`;
 
-    let total = 0;
+    // Subtotal seluruh produk sebelum pajak
+    // dan biaya layanan.
+    let subtotal = 0;
 
     const orderItems: SavedOrderItem[] = [];
 
@@ -675,14 +721,16 @@ export async function createMobileCheckout(
         addonTotal
       );
 
-      const subtotal = safeMultiply(
+      const itemSubtotal = safeMultiply(
         unitPrice,
         item.quantity
       );
 
-      total = safeAdd(
-        total,
-        subtotal
+      // Jumlahkan seluruh harga produk.
+      // Belum termasuk PPN dan biaya layanan.
+      subtotal = safeAdd(
+        subtotal,
+        itemSubtotal
       );
 
       if (product.name.length > 150) {
@@ -700,7 +748,7 @@ export async function createMobileCheckout(
         basePrice,
         addonTotal,
         price: unitPrice,
-        subtotal,
+        subtotal: itemSubtotal,
         extraShot: hasExtraShot,
         lessIce: item.lessIce,
         lessSugar: item.lessSugar,
@@ -708,6 +756,43 @@ export async function createMobileCheckout(
         addons: savedAddons,
       });
     }
+
+    // =====================================
+    // PERBAIKAN: HITUNG TOTAL PEMBAYARAN
+    // =====================================
+
+    // PPN dan biaya layanan dihitung setelah
+    // seluruh produk dan add-on dijumlahkan.
+    //
+    // Contoh:
+    // Subtotal     : Rp32.727
+    // PPN 10%      : Rp 3.273
+    // Biaya layanan: Rp 2.000
+    // Total akhir  : Rp38.000
+
+    const payment = calculatePaymentTotal(
+      subtotal
+    );
+
+    const tax = payment.tax;
+
+    const serviceFee = payment.serviceFee;
+
+    const total = payment.total;
+
+    // Log untuk memastikan perhitungan backend
+    // sesuai dengan halaman pembayaran Flutter.
+
+    console.log(
+      "[MOBILE CHECKOUT] Rincian pembayaran:",
+      {
+        orderNumber,
+        subtotal,
+        tax,
+        serviceFee,
+        total,
+      }
+    );
 
     // =====================================
     // KURANGI STOK PRODUK
@@ -740,6 +825,9 @@ export async function createMobileCheckout(
     // =====================================
     // SIMPAN PESANAN UTAMA
     // =====================================
+
+    // Kolom orders.total menyimpan total akhir
+    // yang sudah termasuk PPN dan biaya layanan.
 
     const [orderResult] =
       await connection.execute<ResultSetHeader>(
@@ -861,7 +949,16 @@ export async function createMobileCheckout(
       orderType: input.orderType,
       tableNumber,
       status: "Menunggu",
+
+      // Rincian pembayaran.
+      subtotal,
+      tax,
+      serviceFee,
+
+      // Total akhir termasuk PPN dan biaya
+      // layanan untuk QRIS dan Web Admin.
       total,
+
       items: orderItems,
 
       // Pembayaran QRIS masih simulasi.
