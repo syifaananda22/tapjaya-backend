@@ -50,7 +50,6 @@ const app = express();
 // CORS CONFIGURATION
 // =====================================
 
-
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -60,7 +59,13 @@ app.use(
         process.env.FRONTEND_URL,
       ].filter(Boolean);
 
-      if (!origin || allowedOrigins.includes(origin)) {
+      const localhostRegex = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        localhostRegex.test(origin)
+      ) {
         return callback(null, true);
       }
 
