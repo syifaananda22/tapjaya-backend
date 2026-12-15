@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 import path from "path";
@@ -37,7 +36,6 @@ import { notFound } from "./middleware/notFound";
 // UTILITIES
 // =====================================
 
-import { AppError } from "./utils/AppError";
 import { successResponse } from "./utils/apiResponse";
 
 // =====================================
@@ -50,24 +48,40 @@ const app = express();
 // CORS CONFIGURATION
 // =====================================
 
+const allowedOrigins = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:62480",
+  ...(process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((url) => url.trim().replace(/\/+$/, ""))
+    .filter(Boolean),
+];
+
+const localhostRegex =
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      const allowedOrigins = [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        process.env.FRONTEND_URL,
-      ].filter(Boolean);
-
-      if (!origin || allowedOrigins.includes(origin)) {
+      // Mengizinkan mobile native, Postman,
+      // dan request tanpa origin.
+      if (!origin) {
         return callback(null, true);
       }
 
-      return callback(
-        new AppError("Origin tidak diizinkan.", 403)
-      );
+      // Mengizinkan frontend production
+      // dan localhost dengan semua port.
+      if (
+        allowedOrigins.includes(origin) ||
+        localhostRegex.test(origin)
+      ) {
+        return callback(null, true);
+      }
+
+      return callback(null, false);
     },
+
     methods: [
       "GET",
       "POST",
@@ -76,16 +90,18 @@ app.use(
       "DELETE",
       "OPTIONS",
     ],
+
     allowedHeaders: [
       "Content-Type",
       "Authorization",
       "Accept",
       "X-Admin-Setup-Key",
     ],
+
     credentials: true,
+    optionsSuccessStatus: 204,
   })
 );
-
 
 // =====================================
 // GLOBAL MIDDLEWARE
@@ -104,16 +120,12 @@ app.use(
 // STATIC FILES
 // =====================================
 
-// Dipertahankan sementara untuk gambar lama.
 const uploadDirectory = path.resolve(
   process.env.UPLOAD_DIR ||
     path.join(process.cwd(), "uploads")
 );
 
-app.use(
-  "/uploads",
-  express.static(uploadDirectory)
-);
+app.use("/uploads", express.static(uploadDirectory));
 
 // =====================================
 // GENERAL ROUTES
@@ -126,6 +138,15 @@ app.get("/", (_req, res) => {
   );
 });
 
+// Health check backend
+app.get("/api/health", (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    message: "TAP JAYA API berjalan",
+    timestamp: new Date().toISOString(),
+  });
+});
+
 // Upload gambar produk
 app.use("/api/upload", uploadRoutes);
 
@@ -133,10 +154,8 @@ app.use("/api/upload", uploadRoutes);
 // WEB ADMIN API
 // =====================================
 
-// Autentikasi admin
 app.use("/api/auth", authRoutes);
 
-// Verifikasi token admin
 app.get(
   "/api/auth/me",
   verifyToken,
@@ -149,44 +168,31 @@ app.get(
   }
 );
 
-// Dashboard
 app.use("/api/dashboard", dashboardRoutes);
-
-// Pesanan
 app.use("/api/orders", orderRoutes);
-
-// Produk
 app.use("/api/products", productRoutes);
-
-// Laporan
 app.use("/api/reports", reportRoutes);
-
-// Pengaturan
 app.use("/api/settings", settingsRoutes);
 
 // =====================================
 // MOBILE API
 // =====================================
 
-// Daftar produk pelanggan
 app.use(
   "/api/mobile/products",
   mobileProductRoutes
 );
 
-// Checkout pelanggan
 app.use(
   "/api/mobile/checkout",
   mobileCheckoutRoutes
 );
 
-// Detail dan status pesanan
 app.use(
   "/api/mobile/orders",
   mobileOrderRoutes
 );
 
-// Rekomendasi menu AI
 app.use(
   "/api/mobile/recommendations",
   mobileRecommendationRoutes
